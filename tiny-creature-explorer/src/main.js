@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 // --- Movement physics ---
 let velocity = new THREE.Vector3(0, 0, 0);
@@ -12,7 +11,7 @@ const CAMERA_LERP = 0.08;
 
 // === Scene ===
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xf0d5ff); // soft lilac-pink
+scene.background = new THREE.Color(0xf0d5ff); // lilac sky
 scene.fog = new THREE.Fog(0xf0d5ff, 20, 60);
 
 // === Camera ===
@@ -42,30 +41,48 @@ directionalLight.castShadow = true;
 directionalLight.shadow.mapSize.set(1024, 1024);
 scene.add(directionalLight);
 
-// === Cube ===
-const geometry = new THREE.BoxGeometry(1, 1, 1);
-const material = new THREE.MeshStandardMaterial({ color: 0x00ff99 });
-const cube = new THREE.Mesh(geometry, material);
+// === Cube (The Infamous Green) ===
+const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
+const cubeMat = new THREE.MeshStandardMaterial({ color: 0x00ff99 });
+const cube = new THREE.Mesh(cubeGeo, cubeMat);
 cube.castShadow = true;
 scene.add(cube);
 
-// === Creature ===
+// === Tiny Creature ===
 const creatureGeo = new THREE.SphereGeometry(0.5, 32, 32);
 const creatureMat = new THREE.MeshStandardMaterial({
-  color: 0xaaf0d1, //pastel minty green
-  emissive: 0x66ffc2, // soft inner glow
+  color: 0xaaf0d1, // mint
+  emissive: 0x66ffc2,
   emissiveIntensity: 0.3,
   roughness: 0.4,
   metalness: 0.1,
 });
 const creature = new THREE.Mesh(creatureGeo, creatureMat);
-creature.position.set(2, 0.3, 0); // start near cube
+creature.position.set(2, 0.3, 0);
+creature.castShadow = true;
 scene.add(creature);
+
+// === Creature Eyes ===
+const eyeGeo = new THREE.SphereGeometry(0.08, 16, 16);
+const eyeMat = new THREE.MeshStandardMaterial({ color: 0x000000 });
+
+const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+eyeL.position.set(0.15, 0.1, 0.45);
+creature.add(eyeL);
+
+const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+eyeR.position.set(-0.15, 0.1, 0.45);
+creature.add(eyeR);
+
+// === Blinking Variables ===
+let blinkTime = 0;
+let isBlinking = false;
+let blinkDuration = 8;
 
 // === Wavy Petrol Ground ===
 const groundGeo = new THREE.PlaneGeometry(100, 100, 100, 100);
 const groundMat = new THREE.MeshStandardMaterial({
-  color: 0x2f3640, // petrol grey
+  color: 0x2f3640,
   roughness: 0.8,
   metalness: 0.3,
 });
@@ -75,32 +92,40 @@ ground.position.y = -1;
 ground.receiveShadow = true;
 scene.add(ground);
 
-// === Wave Animation Variables ===
 let waveTime = 0;
 const waveSpeed = 0.015;
 const waveAmplitude = 0.15;
 
-function animateWaves() {
-  const pos = ground.geometry.attributes.position;
-  const count = pos.count;
+// === Floating Islands ===
+const islands = [];
+const islandCount = 6;
+const islandRadius = 12;
 
-  for (let i = 0; i < count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    pos.setZ(
-      i,
-      Math.sin(x * 0.3 + waveTime) *
-        Math.cos(y * 0.3 + waveTime) *
-        waveAmplitude
-    );
-  }
+for (let i = 0; i < islandCount; i++) {
+  const geo = new THREE.CylinderGeometry(2.5, 3, 0.6, 32);
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xfad7ff, // pastel violet
+    roughness: 0.7,
+    metalness: 0.1,
+  });
+  const island = new THREE.Mesh(geo, mat);
+  island.castShadow = true;
+  island.receiveShadow = true;
 
-  pos.needsUpdate = true;
-  ground.geometry.computeVertexNormals();
-  waveTime += waveSpeed;
+  const angle = (i / islandCount) * Math.PI * 2;
+  island.position.set(
+    Math.cos(angle) * islandRadius,
+    -0.2,
+    Math.sin(angle) * islandRadius
+  );
+
+  scene.add(island);
+  islands.push(island);
 }
 
-// === Resize Handling ===
+let islandWave = 0;
+
+// === Resize ===
 window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -122,7 +147,6 @@ const keys = {
 window.addEventListener("keydown", (e) => {
   if (e.key in keys) keys[e.key] = true;
 });
-
 window.addEventListener("keyup", (e) => {
   if (e.key in keys) keys[e.key] = false;
 });
@@ -136,49 +160,82 @@ function moveCube() {
   velocity.multiplyScalar(FRICTION);
 
   cube.position.add(velocity);
-  cube.position.y = 0; // keep it visually on the ground
+  cube.position.y = 0;
 }
-
-// === Creature motion variables ===
-let hoverTime = 0;
-const hoverSpeed = 0.02; // how fast it moves up/down
-const hoverHeight = 0.3; // how high it hovers
-const pulseSpeed = 0.015; //breathing speed
-const pulseScale = 0.05; //how much it scales
 
 // === Animate ===
 function animate() {
   requestAnimationFrame(animate);
 
   moveCube();
-  animateWaves();
 
-  // === Creature hover and breathing ===
-  hoverTime += hoverSpeed;
-  creature.position.y = Math.sin(hoverTime) * hoverHeight + 0.3;
+  // Wave ground
+  const pos = ground.geometry.attributes.position;
+  const count = pos.count;
+  for (let i = 0; i < count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    pos.setZ(
+      i,
+      Math.sin(x * 0.3 + waveTime) *
+        Math.cos(y * 0.3 + waveTime) *
+        waveAmplitude
+    );
+  }
+  pos.needsUpdate = true;
+  ground.geometry.computeVertexNormals();
+  waveTime += waveSpeed;
 
-  // soft scale pulse
+  // Floating islands
+  islandWave += 0.01;
+  islands.forEach((island, i) => {
+    const offset = (i / islands.length) * Math.PI * 2;
+    island.position.y = -0.2 + Math.sin(islandWave + offset) * 0.3;
+  });
 
-  const scale = 1 + Math.sin(hoverTime * 2) * pulseScale;
+  // Creature hover & breathing
+  creature.position.y = Math.sin(waveTime * 2) * 0.25 + 0.3;
+  const scale = 1 + Math.sin(waveTime * 4) * 0.05;
   creature.scale.set(scale, scale, scale);
 
-  // follow cube slowly
-  creature.position.lerp(
-    new THREE.Vector3(
-      cube.position.x + 2,
-      creature.position.y,
-      cube.position.z
-    ),
+  // Blinking
+  blinkTime++;
+  if (!isBlinking && Math.random() < 0.002) {
+    isBlinking = true;
+    blinkTime = 0;
+  }
+  if (isBlinking) {
+    const t = blinkTime / blinkDuration;
+    const blinkScale = THREE.MathUtils.lerp(1, 0.1, Math.sin(t * Math.PI));
+    eyeL.scale.y = blinkScale;
+    eyeR.scale.y = blinkScale;
+    if (t >= 1) {
+      isBlinking = false;
+      eyeL.scale.y = 1;
+      eyeR.scale.y = 1;
+    }
+  }
+
+  // Creature follows cube
+  creature.position.x = THREE.MathUtils.lerp(
+    creature.position.x,
+    cube.position.x + 2,
+    0.02
+  );
+  creature.position.z = THREE.MathUtils.lerp(
+    creature.position.z,
+    cube.position.z,
     0.02
   );
 
-  cube.rotation.x += 0.01;
-  cube.rotation.y += 0.01;
-
-  // Smooth camera follow
+  // Camera follow
   const targetPos = cube.position.clone().add(CAMERA_OFFSET);
   camera.position.lerp(targetPos, CAMERA_LERP);
   camera.lookAt(cube.position.x, cube.position.y + 0.5, cube.position.z);
+
+  // Cube idle spin
+  cube.rotation.x += 0.01;
+  cube.rotation.y += 0.01;
 
   renderer.render(scene, camera);
 }
